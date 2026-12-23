@@ -38,6 +38,12 @@
   .speedUnit { text-align:left; padding-left:8px; }
   #speedVal { font-size:96px; font-size:clamp(54px,18vh,110px); font-weight:900; line-height:1; letter-spacing:.5px; font-variant-numeric:tabular-nums; white-space:nowrap; color:var(--spd-color,currentColor); }
   .gpsMeta { margin-top:6px; font-size:13px; color:var(--muted,#555); }
+  .fixMeta { margin-top:3px; font-size:13px; color:var(--muted,#555); font-variant-numeric:tabular-nums; }
+  .weatherLine { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:center; margin-top:8px; font-variant-numeric:tabular-nums; }
+  .weatherLabel { font-size:13px; color:var(--muted,#555); margin-right:6px; }
+  #outsideTemp { font-size:24px; line-height:1.1; font-weight:800; }
+  #weatherState { font-size:11px; color:var(--muted,#555); margin-left:6px; }
+  .oldData { opacity:.65; }
   .locRow { display:flex; justify-content:center; align-items:baseline; flex-wrap:wrap; }
   #locName { font-size:30px; font-weight:900; line-height:1.13; max-width:100%; overflow-wrap:break-word; word-break:break-word; }
   #locComma { margin-right:6px; }
@@ -78,6 +84,11 @@
     #locName { font-size:22px; }
     #locDir { font-size:17px; }
     .locDetail,.gpsMeta { font-size:12px; margin-top:3px; }
+    .fixMeta { font-size:11px; margin-top:2px; }
+    .weatherLine { margin-top:3px; }
+    .weatherLabel { font-size:11px; }
+    #outsideTemp { font-size:19px; }
+    #weatherState { font-size:10px; }
     .statusCard { margin-top:4px; }
     .playerBar { padding:5px 10px; }
     .playerTitle { font-size:14px; }
@@ -113,6 +124,7 @@
         <span class="speedUnit">km/h</span>
       </div>
       <div class="gpsMeta"><span id="gpsStatus">GPS: idle</span></div>
+      <div class="fixMeta" id="gpsQuality">Accuracy — · Last fix —</div>
     </div>
 
     <!-- Location + Direction (no degree display) -->
@@ -130,12 +142,19 @@
         <span id="headArrow" aria-hidden="true" style="display:inline-block;">▲</span>
         <span class="mono" id="dirEcho">--</span>
       </div>
+      <div class="weatherLine" id="weatherLine">
+        <span class="weatherLabel">Outside (model)</span>
+        <span id="outsideTemp">— °C</span>
+        <span id="weatherState">Waiting for location</span>
+      </div>
     </div>
 
     </div>
     <div class="statusCard hint">
       運転中の注視・操作は危険なので、設定は停車中に。
-      <a class="attribution" href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>
+      <a class="attribution" href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a> ·
+      <a class="attribution" href="https://open-meteo.com/">Weather: Open-Meteo</a>
+      <span title="Rounded coordinates (0.01°) are sent to Open-Meteo to retrieve the weather estimate.">（気象情報取得に約1km単位の位置情報を使用）</span>
     </div>
   </main>
   <section class="playerBar" aria-label="BBC audio player">
@@ -155,7 +174,7 @@
     </div>
   </section>
 
-  <!-- Independently initialized: audio, theme, GPS. No fixed overlays. -->
+  <!-- Independently initialized: audio, theme, position diagnostics / weather, GPS. No fixed overlays. -->
   <script>
   (function(){
     "use strict";
@@ -172,6 +191,112 @@
       if(typeof mq.addEventListener==="function") mq.addEventListener("change",change);
       else if(typeof mq.addListener==="function") mq.addListener(change);
     }
+  })();
+  </script>
+  <script>
+  (function(){
+    "use strict";
+    // Geolocation exposes horizontal accuracy and timestamps, NOT GNSS satellite counts.
+    var quality=document.getElementById("gpsQuality");
+    var temp=document.getElementById("outsideTemp"), weatherState=document.getElementById("weatherState");
+    var weatherLine=document.getElementById("weatherLine");
+    var lastFix=null, weather=null, request=null, lastAttempt=-Infinity, failed=false;
+    var active=true, tickId=null;
+    var NORMAL_MS=10*60*1000, MIN_MS=2*60*1000, MOVE_KM=10, OLD_MS=30*60*1000;
+    function finite(x){return typeof x==="number" && isFinite(x);}
+    function distance(a,b){
+      var rad=Math.PI/180, dl=(b.latitude-a.latitude)*rad, dn=(b.longitude-a.longitude)*rad;
+      var v=Math.sin(dl/2)*Math.sin(dl/2)+Math.cos(a.latitude*rad)*Math.cos(b.latitude*rad)*Math.sin(dn/2)*Math.sin(dn/2);
+      return 12742*Math.asin(Math.sqrt(Math.max(0,Math.min(1,v))));
+    }
+    function ageText(seconds){
+      return seconds<60?seconds+" s ago":Math.floor(seconds/60)+" min ago";
+    }
+    function render(){
+      var now=Date.now();
+      if(lastFix){
+        var age=Math.max(0,Math.floor((now-lastFix.timestamp)/1000));
+        var acc=finite(lastFix.accuracy)&&lastFix.accuracy>0 ?
+          "±"+(lastFix.accuracy<1?lastFix.accuracy.toFixed(1):Math.round(lastFix.accuracy))+" m" : "—";
+        quality.textContent="Accuracy "+acc+" · Last fix "+ageText(age);
+        quality.className="fixMeta"+(age>15?" oldData":"");
+      } else {
+        quality.textContent="Accuracy — · Last fix —";
+        quality.className="fixMeta oldData";
+      }
+      var old=weather && (now-weather.received>OLD_MS || !lastFix ||
+                           now-lastFix.timestamp>120000 ||
+                           distance(lastFix,weather.point)>=MOVE_KM || failed);
+      temp.textContent=weather?weather.value.toFixed(1)+" °C":"— °C";
+      weatherLine.className="weatherLine"+(old?" oldData":"");
+      if(request) weatherState.textContent=weather?"Updating… (last estimate)":"Updating…";
+      else if(!lastFix) weatherState.textContent=weather?"Last location · no fix":"Waiting for location";
+      else if(failed) weatherState.textContent=weather?"Update failed · last estimate":"Unavailable · retrying";
+      else if(weather) {
+        var mins=Math.max(0,Math.floor((now-weather.received)/60000));
+        weatherState.textContent=(old?"Last estimate · ":"Updated ")+mins+" min ago";
+      } else weatherState.textContent="Waiting for data";
+    }
+    function cancelRequest(){
+      if(request){var old=request;request=null;try{old.abort();}catch(e){}}
+    }
+    function maybeWeather(){
+      if(!active || !lastFix || request) return;
+      var now=Date.now();
+      if(now-lastFix.timestamp>120000) return;
+      if(now-lastAttempt<MIN_MS) return;
+      // Retry after a failure, after ten minutes, or upon moving at least 10 km.
+      if(weather && !failed && now-weather.received<NORMAL_MS &&
+          distance(lastFix,weather.point)<MOVE_KM) return;
+      lastAttempt=now;
+      // 0.01° rounding is sufficient for model weather; do not send precise device coordinates.
+      var point={latitude:Number(lastFix.latitude.toFixed(2)),longitude:Number(lastFix.longitude.toFixed(2))};
+      var url="https://api.open-meteo.com/v1/forecast?latitude="+encodeURIComponent(point.latitude)+
+        "&longitude="+encodeURIComponent(point.longitude)+"&current=temperature_2m&temperature_unit=celsius&timezone=auto";
+      try {
+        var xhr=new XMLHttpRequest(); request=xhr;
+        var finish=function(ok){
+          if(request!==xhr) return;
+          request=null; failed=!ok; render();
+        };
+        xhr.open("GET",url,true); xhr.timeout=12000;
+        xhr.onload=function(){
+          if(request!==xhr) return;
+          try{
+            if(xhr.status!==200) throw new Error("HTTP "+xhr.status);
+            var data=JSON.parse(xhr.responseText);
+            var value=data.current && data.current.temperature_2m;
+            if(!finite(value) || !data.current_units || data.current_units.temperature_2m!=="°C") throw new Error("Invalid weather");
+            weather={value:value,received:Date.now(),point:point};
+            finish(true);
+          } catch(e){finish(false);}
+        };
+        xhr.onerror=xhr.ontimeout=xhr.onabort=function(){finish(false);};
+        xhr.send(); render();
+      } catch(e){cancelRequest();failed=true;render();}
+    }
+    function onPosition(event){
+      var p=event.detail;
+      if(!p || !finite(p.latitude) || !finite(p.longitude) ||
+          Math.abs(p.latitude)>90 || Math.abs(p.longitude)>180){
+        lastFix=null; cancelRequest(); render(); return;
+      }
+      lastFix={latitude:p.latitude,longitude:p.longitude,accuracy:p.accuracy,
+        timestamp:finite(p.timestamp)?Math.min(Date.now(),p.timestamp):Date.now()};
+      render(); maybeWeather();
+    }
+    function startTimer(){
+      if(tickId===null) tickId=setInterval(function(){render();maybeWeather();},1000);
+    }
+    function stop(){
+      active=false; lastFix=null; cancelRequest();
+      if(tickId!==null){clearInterval(tickId);tickId=null;}
+      render();
+    }
+    window.addEventListener("bbc-position",onPosition);
+    window.addEventListener("pagehide",stop);
+    window.addEventListener("pageshow",function(e){if(e.persisted){active=true;startTimer();}});
+    startTimer();render();
   })();
   </script>
   <script>
@@ -220,6 +345,13 @@
        const placeCache = new Map(); // key -> {primary, detail}
 
        function setGpsStatus(msg){ gpsStatus.textContent = "GPS: " + msg; }
+
+       // Keep auxiliary consumers independent of GPS, audio and theme logic.
+       function sendPositionEvent(detail){
+           try {
+               window.dispatchEvent(new CustomEvent("bbc-position", {detail:detail}));
+           } catch(e) { /* Auxiliary display is optional on older browsers. */ }
+       }
 
        function clamp(x,a,b){ return Math.min(b, Math.max(a,x)); }
 
@@ -462,6 +594,7 @@
        function startGps(){
            if(!("geolocation" in navigator)){
                setGpsStatus("not supported");
+               sendPositionEvent(null);
                setLocation("--", "--");
                setCourse(null);
                return;
@@ -528,8 +661,11 @@
                    maybeUpdatePlace({ lat: now.lat, lon: now.lon });
 
                    setGpsStatus("fix ✓");
+                   sendPositionEvent({latitude:c.latitude, longitude:c.longitude,
+                                      accuracy:c.accuracy, timestamp:pos.timestamp});
                },
                (err) => {
+                   sendPositionEvent(null);
                    gpsEpoch++;
                    revLast = null;
                    last = null;
@@ -556,6 +692,7 @@
        }
 
        function stopGps(){
+           sendPositionEvent(null);
            try{ if(watchId !== null){ navigator.geolocation.clearWatch(watchId); watchId = null; } }catch(e){}
            gpsEpoch++;
            last = null;
@@ -573,7 +710,7 @@
        window.addEventListener("beforeunload", cleanup);
 
        window.addEventListener("pageshow", function(e){ if(e.persisted) startGps(); });
-       try { startGps(); } catch(e) { setGpsStatus("error: " + e.message); }
+       try { startGps(); } catch(e) { setGpsStatus("error: " + e.message); sendPositionEvent(null); }
    })();
 
   </script>
