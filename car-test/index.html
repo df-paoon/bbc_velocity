@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>BBC World Service — Speed Top / Player Bottom (v03)</title>
-<meta name="bbc-velocity-version" content="v03">
+<title>BBC World Service — Speed Top / Player Bottom (v05)</title>
+<meta name="bbc-velocity-version" content="v05">
 <style>
   * { box-sizing:border-box; }
   :root {
@@ -42,8 +42,8 @@
   .fixMeta { margin-top:3px; font-size:13px; color:var(--muted,#555); font-variant-numeric:tabular-nums; }
   .weatherLine { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:center; margin-top:8px; font-variant-numeric:tabular-nums; }
   .weatherLabel { font-size:13px; color:var(--muted,#555); margin-right:6px; }
-  #outsideTemp { font-size:24px; line-height:1.1; font-weight:800; }
-  #weatherState { font-size:11px; color:var(--muted,#555); margin-left:6px; }
+  #outsideTemp,#indoorTemp { font-size:24px; line-height:1.1; font-weight:800; }
+  #weatherState,#indoorState { font-size:11px; color:var(--muted,#555); margin-left:6px; }
   .oldData { opacity:.65; }
   .locRow { display:flex; justify-content:center; align-items:baseline; flex-wrap:wrap; }
   #locName { font-size:30px; font-weight:900; line-height:1.13; max-width:100%; overflow-wrap:break-word; word-break:break-word; }
@@ -98,8 +98,8 @@
     .fixMeta { font-size:11px; margin-top:2px; }
     .weatherLine { margin-top:3px; }
     .weatherLabel { font-size:11px; }
-    #outsideTemp { font-size:19px; }
-    #weatherState { font-size:10px; }
+    #outsideTemp,#indoorTemp { font-size:19px; }
+    #weatherState,#indoorState { font-size:10px; }
     .statusCard { margin-top:4px; }
     .playerBar { padding:5px 10px; }
     .playerTitle { font-size:14px; }
@@ -157,6 +157,11 @@
         <span class="weatherLabel">Outside (model)</span>
         <span id="outsideTemp">— °C</span>
         <span id="weatherState">Waiting for location</span>
+      </div>
+      <div class="weatherLine" id="indoorLine">
+        <span class="weatherLabel">Inside (sensor)</span>
+        <span id="indoorTemp">— °C</span>
+        <span id="indoorState">室温センサー確認不可（Web）</span>
       </div>
     </div>
 
@@ -313,7 +318,13 @@
   <script>
    /* ---- GPS speed (fast follow) + color + course + location ---- */
    (function(){
-       const SPEED_HIDE_KMH = 5; // < 5km/h => "--"
+       const SPEED_HIDE_KMH = 5; // < 5km/h => "--" (unchanged)
+       const POLL_AFTER_MS = 2000;
+       const SPEED_MAX_AGE_MS = 3000;
+       const MAX_PAIR_MS = 3000;
+       const MIN_PAIR_MS = 150;
+       const WATCHDOG_MS = 250;
+       const POLL_TIMEOUT_MS = 4000;
 
        const speedEl   = document.getElementById("speedVal");
        const gpsStatus = document.getElementById("gpsStatus");
@@ -327,7 +338,15 @@
        const dirEchoEl   = document.getElementById("dirEcho");
 
        let watchId = null;
-       let last = null; // {lat, lon, t}
+       let last = null; // position-difference baseline: {lat, lon, t, accuracy}
+       let lastFixStamp = null; // strictly increasing accepted measurement timestamps
+       let speedStamp = null;
+       let gpsStartedAt = null;
+       let gpsActive = false;
+       let gpsSession = 0;
+       let watchdogId = null;
+       let pendingPoll = null;
+       let lastPollAt = -Infinity;
 
        // ===== follower (time-constant) =====
        let targetKmh = null;       // 最新の目標値（GPS/推定が入れる）
@@ -355,7 +374,7 @@
        let gpsEpoch = 0;
        const placeCache = new Map(); // key -> {primary, detail}
 
-       function setGpsStatus(msg){ gpsStatus.textContent = "GPS: " + msg; }
+       function setGpsStatus(msg){ const next="GPS: "+msg; if(gpsStatus.textContent!==next) gpsStatus.textContent=next; }
 
        // Keep auxiliary consumers independent of GPS, audio and theme logic.
        function sendPositionEvent(detail){
@@ -442,7 +461,16 @@
            return current + (target - current) * k;
        }
 
-       function pushTargetSpeed(sampleKmh){
+       function invalidateSpeed(){
+           targetKmh = displayKmh = lastTickTs = lastSampleTs = null;
+           speedStamp = null;
+           if(rafId != null){ cancelAnimationFrame(rafId); rafId = null; }
+           speedEl.textContent = "--";
+           updateSpeedColor(null);
+       }
+
+       function pushTargetSpeed(sampleKmh, stamp){
+           speedStamp = stamp;
            const now = performance.now();
            const dt = (lastSampleTs == null) ? 0 : (now - lastSampleTs) / 1000;
            lastSampleTs = now;
@@ -455,6 +483,10 @@
        function tick(ts){
            rafId = null;
            if(targetKmh == null) return;
+           if(speedStamp === null || Date.now() - speedStamp >= SPEED_MAX_AGE_MS){
+               invalidateSpeed();
+               return;
+           }
            if(lastTickTs == null) lastTickTs = ts;
            const dt = Math.min(0.25, Math.max(0, (ts - lastTickTs) / 1000));
            lastTickTs = ts;
@@ -602,120 +634,198 @@
                .then(() => { revInFlight = false; });
        }
 
+       function finite(x){ return typeof x === "number" && isFinite(x); }
+
+       function pairUncertainty(a,b){
+           if(!finite(a.accuracy) || a.accuracy <= 0 ||
+              !finite(b.accuracy) || b.accuracy <= 0) return Infinity;
+           // Conservative screening heuristic, not a statistical confidence guarantee.
+           return Math.max(3, Math.sqrt(a.accuracy*a.accuracy + b.accuracy*b.accuracy));
+       }
+
+       function acceptFix(pos, source, session){
+           if(!gpsActive || session !== gpsSession || !pos || !pos.coords) return;
+           const c = pos.coords;
+           const t = pos.timestamp;
+           const wall = Date.now();
+           // A callback is not necessarily a new measurement. Never accept a cached,
+           // duplicate, out-of-order, or unreasonably future/old timestamp.
+           if(!finite(t) || t > wall + 1000 || wall-t >= SPEED_MAX_AGE_MS ||
+              (lastFixStamp !== null && t <= lastFixStamp) ||
+              !finite(c.latitude) || Math.abs(c.latitude)>90 ||
+              !finite(c.longitude) || Math.abs(c.longitude)>180) return;
+
+           const now = {lat:c.latitude, lon:c.longitude, t:t, accuracy:c.accuracy};
+           const gap = lastFixStamp === null || t-lastFixStamp > MAX_PAIR_MS ||
+                       (speedStamp !== null && wall-speedStamp >= SPEED_MAX_AGE_MS);
+           if(gap){
+               invalidateSpeed();
+               last = null;
+               setCourse(null);
+           }
+           const prev = last;
+           const dt = prev ? (t-prev.t)/1000 : null;
+           const validPair = prev && t-prev.t >= MIN_PAIR_MS && t-prev.t <= MAX_PAIR_MS;
+           let dist = null;
+           let reliableMove = false;
+           if(validPair){
+               dist = haversineMeters(prev,now);
+               reliableMove = dist > pairUncertainty(prev,now);
+           }
+
+           let speed_mps = null;
+           let speedSource = "--";
+           if(finite(c.speed) && c.speed >= 0){
+               speed_mps = c.speed; // Prefer speed actually reported by the device.
+               speedSource = "speed";
+           } else if(validPair && reliableMove){
+               speed_mps = dist/dt;
+               speedSource = "Δpos";
+           }
+
+           // Preserve the 5 km/h display threshold; do not treat an unavailable
+           // speed estimate as zero. Do not retain an obsolete target.
+           if(finite(speed_mps) && speed_mps >= 0){
+               pushTargetSpeed(speed_mps*3.6,t);
+           } else {
+               invalidateSpeed();
+               speedSource = "--";
+           }
+
+           let courseDeg = null;
+           if(finite(c.heading) && c.heading >= 0 && c.heading <= 360){
+               courseDeg = c.heading;
+           } else if(validPair && reliableMove){
+               courseDeg = bearingDeg(prev,now);
+           }
+           if(speed_mps != null && speed_mps < 1.5) courseDeg = null;
+           setCourse(courseDeg);
+
+           // Keep the position-difference baseline over very short sample intervals.
+           if(!prev || t-prev.t >= MIN_PAIR_MS) last = now;
+           lastFixStamp = t;
+           setGpsStatus("fix ✓ · "+source+" · "+speedSource);
+           sendPositionEvent({latitude:c.latitude, longitude:c.longitude,
+                              accuracy:c.accuracy, timestamp:t});
+           try { maybeUpdatePlace({lat:now.lat,lon:now.lon}); }
+           catch(e){ if(locDetailEl.textContent==="--") locDetailEl.textContent="loc unavailable"; }
+       }
+
+       function handleGpsError(err,source,session){
+           if(!gpsActive || session !== gpsSession) return;
+           const code = err && err.code;
+           if(code === 1){
+               stopGps();
+               setGpsStatus("denied");
+               setLocation("--","--");
+               return;
+           }
+           // An error from one provider/request must not overwrite a newer valid
+           // result from the other. Continue watchdog recovery.
+           if(lastFixStamp !== null && Date.now()-lastFixStamp < SPEED_MAX_AGE_MS) return;
+           invalidateSpeed();
+           last = null;
+           setCourse(null);
+           // Keep the last actual fix timestamp visible even when a poll times out.
+           if(source === "watch"){
+               gpsEpoch++;
+               revLast = null;
+               setLocation("--","--");
+           }
+           const msg = code===2?"unavailable":code===3?"timeout":"error";
+           setGpsStatus(msg+" · retry");
+       }
+
+       function requestSupplement(session){
+           if(!gpsActive || session !== gpsSession || pendingPoll ||
+              typeof navigator.geolocation.getCurrentPosition !== "function") return;
+           const request = {};
+           pendingPoll = request;
+           lastPollAt = Date.now();
+           function finish(pos,err){
+               if(!gpsActive || session !== gpsSession || pendingPoll !== request) return;
+               pendingPoll = null;
+               if(pos) acceptFix(pos,"poll",session);
+               else handleGpsError(err,"poll",session);
+           }
+           try {
+               navigator.geolocation.getCurrentPosition(
+                   (pos)=>finish(pos,null),
+                   (err)=>finish(null,err),
+                   {enableHighAccuracy:true,maximumAge:0,timeout:POLL_TIMEOUT_MS}
+               );
+           } catch(e){ finish(null,e); }
+       }
+
+       function watchdog(){
+           if(!gpsActive) return;
+           const now = Date.now();
+           const age = now-(lastFixStamp===null?gpsStartedAt:lastFixStamp);
+           if(speedStamp !== null && now-speedStamp >= SPEED_MAX_AGE_MS){
+               invalidateSpeed();
+           }
+           if(lastFixStamp !== null && age >= SPEED_MAX_AGE_MS){
+               if(last !== null){ last = null; setCourse(null); }
+               setGpsStatus("stale · retry");
+           }
+           if(!document.hidden && age >= POLL_AFTER_MS && now-lastPollAt >= POLL_AFTER_MS){
+               requestSupplement(gpsSession);
+           }
+       }
+
        function startGps(){
            if(!("geolocation" in navigator)){
                setGpsStatus("not supported");
                sendPositionEvent(null);
-               setLocation("--", "--");
+               setLocation("--","--");
                setCourse(null);
                return;
            }
-           if(watchId !== null) return;
-
+           if(gpsActive) return;
+           gpsActive = true;
+           const session = ++gpsSession;
+           gpsStartedAt = Date.now();
            setGpsStatus("requesting…");
-           setLocation("loc…", "--");
+           setLocation("loc…","--");
            setCourse(null);
-           startLoop();
-
-           watchId = navigator.geolocation.watchPosition(
-               (pos) => {
-                   const c = pos.coords;
-                   const t = pos.timestamp;
-                   const now = { lat: c.latitude, lon: c.longitude, t };
-                   const prev = last;
-
-                   let speed_mps = null;
-                   let dist = null;
-                   let dt = null;
-
-                   if(typeof c.speed === "number" && isFinite(c.speed)){
-                       speed_mps = c.speed;
-                   } else if(prev) {
-                       dt = (now.t - prev.t) / 1000;
-                       if(dt > 0.15){
-                           dist = haversineMeters(prev, now);
-                           speed_mps = dist / dt;
-                       }
-                   }
-
-                   // --- course / heading ---
-                   let courseDeg = null;
-
-                   if(typeof c.heading === "number" && isFinite(c.heading)){
-                       courseDeg = c.heading;
-                   } else if(prev) {
-                       if(dt == null) dt = (now.t - prev.t) / 1000;
-                       if(dist == null && dt > 0.15) dist = haversineMeters(prev, now);
-
-                       if(dt > 0.15 && dist != null && dist > 3){
-                           courseDeg = bearingDeg(prev, now);
-                       }
-                   }
-
-                   // very low speed => hide course (too noisy)
-                   const sp = (speed_mps != null && isFinite(speed_mps)) ? speed_mps : null;
-                   if(sp != null && sp < 1.5){
-                       setCourse(null);
-                   } else if(courseDeg != null){
-                       setCourse(courseDeg);
-                   } else {
-                       setCourse(null);
-                   }
-
-                   last = now;
-
-                   if(speed_mps != null){
-                       pushTargetSpeed(Math.max(0, speed_mps * 3.6));
-                   }
-
-                   // reverse geocode (throttled)
-                   maybeUpdatePlace({ lat: now.lat, lon: now.lon });
-
-                   setGpsStatus("fix ✓");
-                   sendPositionEvent({latitude:c.latitude, longitude:c.longitude,
-                                      accuracy:c.accuracy, timestamp:pos.timestamp});
-               },
-               (err) => {
-                   sendPositionEvent(null);
-                   gpsEpoch++;
-                   revLast = null;
-                   last = null;
-                   targetKmh = displayKmh = lastTickTs = lastSampleTs = null;
-                   if(rafId != null){ cancelAnimationFrame(rafId); rafId = null; }
-                   speedEl.textContent = "--";
-                   updateSpeedColor(null);
-                   setCourse(null);
-
-                   if(err && err.code === 1){
-                       setGpsStatus("denied");
-                   } else if(err && err.code === 2){
-                       setGpsStatus("unavailable");
-                   } else if(err && err.code === 3){
-                       setGpsStatus("timeout");
-                   } else {
-                       setGpsStatus("error");
-                   }
-
-                   setLocation("--", "--");
-               },
-               { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 }
-           );
+           try {
+               watchId = navigator.geolocation.watchPosition(
+                   (pos)=>acceptFix(pos,"watch",session),
+                   (err)=>handleGpsError(err,"watch",session),
+                   {enableHighAccuracy:true,maximumAge:0,timeout:10000}
+               );
+               watchdogId = setInterval(watchdog,WATCHDOG_MS);
+           } catch(e){
+               stopGps();
+               setGpsStatus("error: "+e.message);
+           }
        }
 
        function stopGps(){
-           sendPositionEvent(null);
-           try{ if(watchId !== null){ navigator.geolocation.clearWatch(watchId); watchId = null; } }catch(e){}
+           gpsActive = false;
+           gpsSession++;
+           if(watchdogId !== null){ clearInterval(watchdogId); watchdogId=null; }
+           // One-shot geolocation calls have no cancellation API: ignore late
+           // callbacks from the old session rather than applying them.
+           pendingPoll = null;
+           try{ if(watchId !== null) navigator.geolocation.clearWatch(watchId); }catch(e){}
+           watchId = null;
            gpsEpoch++;
            last = null;
+           lastFixStamp = null;
+           gpsStartedAt = null;
+           lastPollAt = -Infinity;
            revLast = null;
            revAttemptAt = -Infinity;
-           targetKmh = displayKmh = lastTickTs = lastSampleTs = null;
+           invalidateSpeed();
+           setCourse(null);
+           sendPositionEvent(null);
        }
 
-       function cleanup(){
-           stopGps();
-           try{ if(rafId != null){ cancelAnimationFrame(rafId); rafId = null; } }catch(e){}
-       }
+       function cleanup(){ stopGps(); }
+       if(document.addEventListener) document.addEventListener("visibilitychange",function(){
+           if(!document.hidden) watchdog();
+       });
 
        window.addEventListener("pagehide", cleanup);
        window.addEventListener("beforeunload", cleanup);
@@ -856,6 +966,53 @@
     window.addEventListener("pagehide",stop);
     window.addEventListener("pageshow",function(e){if(e.persisted)start();});
     try{start();}catch(e){wantsPlay=false;button();status("Audio initialization failed");err.textContent=e.message;}
+  })();
+  </script>
+  <script>
+  (function(){
+    "use strict";
+    // Ordinary web browsers expose no ambient-air-temperature sensor API.
+    // A future Android host may push a typed reading via the local event API.
+    // Never infer the presence/absence of hardware from browser API availability,
+    // or substitute device/battery temperature or weather-model temperature.
+    var line=document.getElementById("indoorLine");
+    var temp=document.getElementById("indoorTemp");
+    var state=document.getElementById("indoorState");
+    var MAX_AGE_MS=5*60*1000;
+    var last=null, lastStamp=-Infinity, expiry=null, active=true;
+    function show(value,message,old){
+      temp.textContent=value===null?"— °C":value.toFixed(1)+" °C";
+      state.textContent=message;
+      line.className="weatherLine"+(old?" oldData":"");
+    }
+    function clearExpiry(){ if(expiry!==null){clearTimeout(expiry);expiry=null;} }
+    function render(){
+      clearExpiry();
+      if(!last){show(null,"室温センサー確認不可（Web）",false);return;}
+      if(last.status==="unavailable"){show(null,"室温センサーなし",false);return;}
+      if(last.status==="waiting"){show(null,"室温取得待ち",false);return;}
+      if(last.status==="error"){show(null,"室温取得不可",false);return;}
+      var remaining=MAX_AGE_MS-(Date.now()-last.timestamp);
+      if(remaining<=0){show(null,"室温データ期限切れ",true);return;}
+      show(last.celsius,"室温実測",false);
+      expiry=setTimeout(render,remaining);
+    }
+    function receive(event){
+      if(!active) return;
+      var d=event.detail;
+      if(!d || ["ok","unavailable","waiting","error"].indexOf(d.status)<0) return;
+      var now=Date.now();
+      if(typeof d.timestamp!=="number" || !isFinite(d.timestamp) ||
+         d.timestamp>now+1000 || d.timestamp<lastStamp || now-d.timestamp>=MAX_AGE_MS) return;
+      if(d.status==="ok" && (typeof d.celsius!=="number" || !isFinite(d.celsius))) return;
+      lastStamp=d.timestamp;
+      last={status:d.status,timestamp:d.timestamp,celsius:d.celsius};
+      render();
+    }
+    window.addEventListener("bbc-indoor-temperature",receive);
+    window.addEventListener("pagehide",function(){active=false;clearExpiry();last=null;lastStamp=-Infinity;});
+    window.addEventListener("pageshow",function(e){if(e.persisted){active=true;render();}});
+    render();
   })();
   </script>
 </body>
