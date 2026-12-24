@@ -1,253 +1,131 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>BBC World Service — Speed Top / Player Bottom</title>
-
-  <style>
-    :root{
-      color-scheme: light dark;
-      --bg-light:#f6f7f9; --bg-dark:#0f1115;
-      --fg-light:#111;    --fg-dark:#f5f5f5;
-      --card-light:#fff;  --card-dark:#171a21;
-      --border-light:#dcdfe6; --border-dark:#2a2f3a;
-      --accent:#0077cc;
-      --ok:#16a34a;
-    }
-
-    body{
-      margin:0;
-      font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans",Arial,sans-serif;
-      background:var(--bg-light); color:var(--fg-light);
-      transition:background .3s,color .3s;
-      padding: 16px 16px 150px 16px; /* bottom player space */
-    }
-    body.dark{ background:var(--bg-dark); color:var(--fg-dark); }
-    .shell{ max-width:900px; margin:0 auto; }
-
-    .topbar{
-      display:flex; align-items:center; justify-content:space-between;
-      gap:12px; margin-bottom:14px;
-    }
-    .theme-toggle{
-      font-size:1.2rem;
-      padding:.5rem .75rem;
-      border-radius:12px;
-      border:1px solid rgba(127,127,127,.35);
-      background:transparent;
-      color:inherit;
-      cursor:pointer;
-    }
-    .theme-toggle:hover{ background: rgba(127,127,127,.08); }
-
-    /* Card */
-    .speedHero{
-      text-align:center;
-      border-radius:18px;
-      border:1px solid var(--border-light);
-      background:var(--card-light);
-      padding:18px 14px;
-      transition:background .3s, border .3s;
-    }
-    body.dark .speedHero{
-      background:var(--card-dark);
-      border:1px solid var(--border-dark);
-    }
-    .speedLabel{
-      font-size:14px;
-      letter-spacing:.16em;
-      text-transform:uppercase;
-      opacity:.75;
-      margin-bottom:6px;
-    }
-
-    /* ===== Centered number + unit (unit never overlaps) ===== */
-    .speedRow{
-      display: grid;
-      grid-template-columns: 1fr auto 1fr; /* left spacer / number / unit */
-      align-items: baseline;
-      column-gap: 12px;
-      direction: ltr;
-      unicode-bidi: isolate;
-    }
-    .speedUnitGhost{
-      justify-self: end;
-      visibility: hidden;   /* takes space, not visible */
-      white-space: nowrap;
-      font-size: 24px;
-      padding: 0 .25em;
-    }
-
-    /* Speed big number */
-    #speedVal{
-      justify-self: center;
-      font-size:96px;
-      font-weight:900;
-      line-height:1;
-      letter-spacing:0.5px;
-      font-variant-numeric: tabular-nums;
-      white-space: nowrap;
-
-      color: var(--spd-color, currentColor);
-      text-shadow: 0 0 18px var(--spd-glow, transparent);
-      transition: color .25s linear, text-shadow .25s linear;
-    }
-
-    .speedUnit{
-      justify-self: start;
-      font-size:24px;
-      opacity:.85;
-      white-space:nowrap;
-      background: rgba(0,0,0,.08);
-      padding: 0 .25em;
-      border-radius: .4em;
-    }
-    body.dark .speedUnit{ background: rgba(255,255,255,.10); }
-
-    .gpsMeta{
-      margin-top:8px;
-      font-family: ui-monospace, Menlo, Consolas, monospace;
-      font-size:13px;
-      opacity:.75;
-    }
-
-    /* ===== Location line (bigger) ===== */
-    .locRow{
-      margin-top:10px;
-      display:flex;
-      align-items:baseline;
-      justify-content:center;
-      flex-wrap:wrap;
-      gap:10px;
-    }
-    #locName{
-      font-size:30px;      /* ~2x-ish */
-      font-weight:900;
-      line-height:1.08;
-      letter-spacing:0.2px;
-    }
-    #locDir{
-      font-size:22px;
-      font-weight:800;
-      opacity:.92;
-      white-space:nowrap;
-
-      background: rgba(0,0,0,.08);
-      padding: 0 .35em;
-      border-radius: .45em;
-    }
-    body.dark #locDir{ background: rgba(255,255,255,.10); }
-
-    .locDetail{
-      margin-top:8px;
-      font-family: ui-monospace, Menlo, Consolas, monospace;
-      font-size:14px;
-      opacity:.78;
-    }
-
-    #headArrow{
-      display:inline-block;
-      transform-origin: 50% 60%;
-      margin-right:6px;
-      font-size:18px;
-      line-height:1;
-    }
-
-    .statusCard{
-      margin-top:12px;
-      border-radius:14px;
-      border:1px solid var(--border-light);
-      background:var(--card-light);
-      padding:12px 14px;
-      transition:background .3s, border .3s;
-    }
-    body.dark .statusCard{
-      background:var(--card-dark);
-      border:1px solid var(--border-dark);
-    }
-    .mono{ font-family: ui-monospace, Menlo, Consolas, monospace; }
-    .ok{ color: var(--ok); font-weight:700; }
-    .hint{ margin-top:8px; font-size:.92rem; opacity:.8; }
-
-    /* Bottom fixed player bar */
-    .playerBar{
-      position:fixed;
-      left:0; right:0; bottom:0;
-      padding:10px 12px 14px 12px;
-      border-top:1px solid var(--border-light);
-      background:rgba(255,255,255,.92);
-      backdrop-filter: blur(10px);
-      transition: background .3s, border .3s;
-      z-index:900;
-    }
-    body.dark .playerBar{
-      border-top:1px solid var(--border-dark);
-      background:rgba(23,26,33,.92);
-    }
-    .playerInner{ max-width:900px; margin:0 auto; }
-    audio{ width:100%; height:40px; }
-    .playerTopRow{
-      display:flex;
-      align-items:center;
-      justify-content:space-between;
-      gap:10px;
-      margin-bottom:8px;
-    }
-    .playerTitle{ font-weight:700; opacity:.9; }
-    .miniBtn{
-      font-size:1rem;
-      padding:.45rem .7rem;
-      border-radius:12px;
-      border:1px solid rgba(127,127,127,.35);
-      background:transparent;
-      color:inherit;
-      cursor:pointer;
-      white-space:nowrap;
-    }
-    .miniBtn:hover{ background: rgba(127,127,127,.08); }
-
-    /* Floating play/reload buttons */
-    #reloadBtn, #floatPlayBtn{
-      position:fixed;
-      right:16px;
-      width:66px;height:66px;
-      border-radius:50%;
-      border:none;
-      color:#fff;
-      box-shadow:0 2px 10px rgba(0,0,0,.35);
-      cursor:pointer;
-      z-index:1000;
-      font-size:2rem;
-      display:flex;
-      align-items:center;
-      justify-content:center;
-      transition:transform .2s, background .3s;
-      user-select:none;
-    }
-    #reloadBtn{ bottom:20px; background:var(--accent); }
-    #reloadBtn:hover{ transform:scale(1.08); }
-    body.dark #reloadBtn{ background:#3399ff; }
-
-    #floatPlayBtn{
-      bottom:100px;
-      background:#28a745;
-      display:none;
-    }
-    #floatPlayBtn:hover{ transform:scale(1.08); }
-    body.dark #floatPlayBtn{ background:#34c759; }
-  </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BBC World Service — Speed Top / Player Bottom (v05)</title>
+<meta name="bbc-velocity-version" content="v05">
+<style>
+  * { box-sizing:border-box; }
+  :root {
+    --bg:#f6f7f9; --fg:#111; --card:#fff; --border:#dcdfe6;
+    --accent:#0069b5; --ok:#16703b; --muted:#545c66;
+  }
+  html { margin:0; }
+  body {
+    margin:0; min-height:100vh; display:flex; flex-direction:column;
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans",Arial,sans-serif;
+    background:#f6f7f9; color:#111; background:var(--bg); color:var(--fg);
+  }
+  @supports (height:100dvh) { body { min-height:100dvh; } }
+  body.dark {
+    --bg:#0f1115; --fg:#f5f5f5; --card:#171a21; --border:#343a45;
+    --accent:#1766aa; --ok:#83e1a2; --muted:#b7beca;
+    background:#0f1115; color:#f5f5f5;
+  }
+  button { font:inherit; cursor:pointer; border:1px solid var(--border,#aaa); border-radius:8px; color:inherit; background:var(--card,#fff); padding:8px 12px; min-height:44px; }
+  button:focus { outline:2px solid var(--accent,#0077cc); outline-offset:2px; }
+  .shell { width:100%; max-width:1000px; margin:0 auto; flex:1 0 auto; padding:12px; display:flex; flex-direction:column; }
+  .topbar { display:flex; align-items:center; justify-content:space-between; margin-bottom:10px; }
+  .topbar > div { margin-right:8px; }
+  .theme-toggle { font-size:20px; min-width:48px; }
+  .dashboard { display:flex; flex-direction:column; flex:1 0 auto; }
+  .speedHero { flex:1 0 auto; min-width:0; text-align:center; border-radius:14px; border:1px solid var(--border,#ccc); background:var(--card,#fff); padding:14px; display:flex; flex-direction:column; justify-content:center; }
+  .speedHero + .speedHero { margin-top:10px; }
+  .speedLabel { font-size:14px; letter-spacing:.12em; text-transform:uppercase; color:var(--muted,#555); margin-bottom:6px; }
+  .speedRow { display:flex; justify-content:center; align-items:baseline; }
+  .speedUnitGhost,.speedUnit { flex:1; font-size:22px; white-space:nowrap; }
+  .speedUnitGhost { visibility:hidden; text-align:right; }
+  .speedUnit { text-align:left; padding-left:8px; }
+  #speedVal { font-size:96px; font-size:clamp(54px,18vh,110px); font-weight:900; line-height:1; letter-spacing:.5px; font-variant-numeric:tabular-nums; white-space:nowrap; color:var(--spd-color,currentColor); }
+  .gpsMeta { margin-top:6px; font-size:13px; color:var(--muted,#555); }
+  .fixMeta { margin-top:3px; font-size:13px; color:var(--muted,#555); font-variant-numeric:tabular-nums; }
+  .weatherLine { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:center; margin-top:8px; font-variant-numeric:tabular-nums; }
+  .weatherLabel { font-size:13px; color:var(--muted,#555); margin-right:6px; }
+  #outsideTemp,#indoorTemp { font-size:24px; line-height:1.1; font-weight:800; }
+  #weatherState,#indoorState { font-size:11px; color:var(--muted,#555); margin-left:6px; }
+  .oldData { opacity:.65; }
+  .locRow { display:flex; justify-content:center; align-items:baseline; flex-wrap:wrap; }
+  #locName { font-size:30px; font-weight:900; line-height:1.13; max-width:100%; overflow-wrap:break-word; word-break:break-word; }
+  #locComma { margin-right:6px; }
+  #locDir { font-size:22px; font-weight:800; white-space:nowrap; padding:0 .35em; border-radius:.45em; background:rgba(127,127,127,.15); }
+  .locDetail { margin-top:6px; color:var(--muted,#555); font-size:14px; overflow-wrap:break-word; word-break:break-word; }
+  #headArrow { display:inline-block; transform-origin:50% 60%; margin-right:5px; font-size:18px; line-height:1; }
+  .mono { font-family:ui-monospace,Menlo,Consolas,monospace; }
+  .ok { color:var(--ok,#16703b); font-weight:bold; }
+  .hint { color:var(--muted,#555); font-size:12px; line-height:1.4; overflow-wrap:break-word; }
+  .statusCard { margin-top:8px; }
+  .playerBar { flex:0 0 auto; width:100%; border-top:1px solid var(--border,#ccc); background:var(--card,#fff); padding:8px 12px; }
+  .playerInner { max-width:1000px; margin:auto; }
+  .playerTopRow { display:flex; align-items:center; justify-content:space-between; }
+  .playerTitle { font-weight:bold; margin-right:8px; }
+  .playerActions { display:flex; align-items:center; flex-shrink:0; }
+  /* v03: preserve the button geometry when switching Play / Stop. */
+  #playBtn {
+    background:#16703b; color:white; border-color:transparent;
+    width:100px; min-width:100px; flex:0 0 100px; margin-right:6px;
+    line-height:20px; white-space:nowrap;
+  }
+  #reloadBtn { background:#0069b5; color:white; border-color:transparent; min-width:48px; }
+  audio { display:block; width:100%; height:40px; margin:4px 0; }
+  /* v03: same line box and font weight in Playing and Stopped states.
+     Allow wrapping for long diagnostics instead of hiding information. */
+  #status {
+    display:block; margin-top:4px; font-size:13px; font-weight:normal;
+    line-height:20px; min-height:20px; overflow-wrap:break-word;
+  }
+  #err { color:#b42543; font-size:12px; overflow-wrap:break-word; }
+  body.dark #err { color:#ff9aac; }
+  #err:empty { display:none; }
+  .playerHint { margin-top:4px; }
+  .attribution { color:inherit; }
+  @media (orientation:landscape) and (min-width:520px) {
+    .dashboard { flex-direction:row; align-items:stretch; }
+    .speedHero { flex:1 1 0; }
+    .speedHero + .speedHero { margin-top:0; margin-left:10px; }
+  }
+  @media (max-height:520px) {
+    .shell { padding:6px 10px; }
+    .topbar { margin-bottom:5px; }
+    .theme-toggle { min-height:36px; padding:4px 10px; }
+    .speedHero { padding:6px 8px; }
+    #speedVal { font-size:64px; font-size:clamp(42px,15vh,78px); }
+    .speedLabel { font-size:11px; margin-bottom:3px; }
+    .speedUnit,.speedUnitGhost { font-size:16px; }
+    #locName { font-size:22px; }
+    #locDir { font-size:17px; }
+    .locDetail,.gpsMeta { font-size:12px; margin-top:3px; }
+    .fixMeta { font-size:11px; margin-top:2px; }
+    .weatherLine { margin-top:3px; }
+    .weatherLabel { font-size:11px; }
+    #outsideTemp,#indoorTemp { font-size:19px; }
+    #weatherState,#indoorState { font-size:10px; }
+    .statusCard { margin-top:4px; }
+    .playerBar { padding:5px 10px; }
+    .playerTitle { font-size:14px; }
+    .playerHint { margin-top:2px; }
+    audio { height:32px; margin:2px 0; }
+  }
+  @media (orientation:landscape) and (min-width:520px) and (max-height:520px) {
+    .playerInner { display:flex; flex-wrap:wrap; align-items:center; }
+    .playerTopRow { flex:1 1 55%; }
+    audio { flex:1 1 35%; min-width:120px; margin-left:10px; width:auto; }
+    #status,.playerHint,#err { flex:0 0 100%; }
+  }
+  @media (max-width:360px) {
+    .playerTopRow { flex-wrap:wrap; }
+    .playerActions { margin-top:4px; }
+    .speedUnit,.speedUnitGhost { font-size:16px; }
+  }
+</style>
 </head>
-
 <body>
-  <div class="shell">
-    <div class="topbar">
-      <div class="mono" style="opacity:.75;">BBC World Service + Speed</div>
-      <div style="display:flex; gap:10px;">
-        <button class="theme-toggle" id="themeToggle" title="Toggle dark/light">🌙</button>
-      </div>
-    </div>
-
+  <main class="shell">
+    <header class="topbar">
+      <div class="mono">BBC World Service + Speed</div>
+      <button class="theme-toggle" id="themeToggle" title="Toggle dark/light" aria-label="Toggle dark/light">🌙</button>
+    </header>
+    <div class="dashboard">
     <!-- Speed -->
     <div class="speedHero">
       <div class="speedLabel">Speed</div>
@@ -257,10 +135,11 @@
         <span class="speedUnit">km/h</span>
       </div>
       <div class="gpsMeta"><span id="gpsStatus">GPS: idle</span></div>
+      <div class="fixMeta" id="gpsQuality">Accuracy — · Last fix —</div>
     </div>
 
     <!-- Location + Direction (no degree display) -->
-    <div class="speedHero" style="margin-top:12px;">
+    <div class="speedHero">
       <div class="speedLabel">Location / Direction</div>
 
       <div class="locRow" aria-label="Location and direction">
@@ -270,56 +149,182 @@
       </div>
       <div class="locDetail"><span id="locDetail">--</span></div>
 
-      <div class="gpsMeta" style="margin-top:10px;">
+      <div class="gpsMeta">
         <span id="headArrow" aria-hidden="true" style="display:inline-block;">▲</span>
         <span class="mono" id="dirEcho">--</span>
       </div>
-    </div>
-
-    <div class="statusCard">
-      <div class="mono"><span id="status">Loading…</span></div>
-      <div class="hint">
-        運転中の注視・操作は危険なので、設定は停車中に。
+      <div class="weatherLine" id="weatherLine">
+        <span class="weatherLabel">Outside (model)</span>
+        <span id="outsideTemp">— °C</span>
+        <span id="weatherState">Waiting for location</span>
+      </div>
+      <div class="weatherLine" id="indoorLine">
+        <span class="weatherLabel">Inside (sensor)</span>
+        <span id="indoorTemp">— °C</span>
+        <span id="indoorState">室温センサー確認不可（Web）</span>
       </div>
     </div>
-  </div>
 
-  <div class="playerBar">
+    </div>
+    <div class="statusCard hint">
+      運転中の注視・操作は危険なので、設定は停車中に。
+      <a class="attribution" href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a> ·
+      <a class="attribution" href="https://open-meteo.com/">Weather: Open-Meteo</a>
+      <span title="Rounded coordinates (0.01°) are sent to Open-Meteo to retrieve the weather estimate.">（気象情報取得に約1km単位の位置情報を使用）</span>
+    </div>
+  </main>
+  <section class="playerBar" aria-label="BBC audio player">
     <div class="playerInner">
       <div class="playerTopRow">
         <div class="playerTitle">BBC World Service (Live)</div>
-        <button id="playBtn" class="miniBtn" hidden>▶︎ Play</button>
+        <div class="playerActions">
+          <button id="playBtn" type="button">▶ Play</button>
+          <button id="reloadBtn" type="button" title="Reload" aria-label="Reload">🔄</button>
+        </div>
       </div>
-      <audio id="player" preload="metadata" autoplay playsinline controls></audio>
-      <div class="hint" style="margin-top:6px;">
-        右下：▶︎（再生）／🔄（再読み込み）。Firefox は 🔒→ 自動再生を「許可」に。
-      </div>
-      <div id="err" class="mono" style="margin-top:6px; color:#e05; font-weight:700;"></div>
+      <audio id="player" preload="metadata" playsinline controls></audio>
+      <span id="status" class="mono" role="status">Loading…</span>
+      <div id="err" class="mono" role="status"></div>
+      <div class="hint playerHint">▶（再生）／🔄（再読み込み）。Firefox は 🔒→ 自動再生を「許可」に。</div>
+      <noscript><div class="hint">JavaScript is disabled. <a href="https://stream.live.vc.bbcmedia.co.uk/bbc_world_service">Open BBC audio</a>.</div></noscript>
     </div>
-  </div>
+  </section>
 
-  <button id="floatPlayBtn" title="Play">▶︎</button>
-  <button id="reloadBtn" title="Reload">🔄</button>
-
-  <!-- ★ CDNではなく、assetsに同梱した hls.min.js を読む -->
-  <script src="hls.min.js"></script>
-
+  <!-- Independently initialized: audio, theme, position diagnostics / weather, GPS. No fixed overlays. -->
   <script>
-   /* ---- theme ---- */
-   const body = document.body;
-   const prefersDark = window.matchMedia("(prefers-color-scheme: dark)");
-   const themeToggle = document.getElementById("themeToggle");
-   function setTheme(dark){
-       if(dark){ body.classList.add("dark"); themeToggle.textContent="🌞"; }
-       else { body.classList.remove("dark"); themeToggle.textContent="🌙"; }
-   }
-   setTheme(prefersDark.matches);
-   prefersDark.addEventListener("change", e => setTheme(e.matches));
-   themeToggle.onclick = () => setTheme(!body.classList.contains("dark"));
-
+  (function(){
+    "use strict";
+    var body=document.body, button=document.getElementById("themeToggle");
+    function setTheme(dark){
+      if(dark) body.classList.add("dark"); else body.classList.remove("dark");
+      button.textContent=dark?"🌞":"🌙";
+    }
+    button.onclick=function(){ setTheme(!body.classList.contains("dark")); };
+    if(window.matchMedia){
+      var mq=window.matchMedia("(prefers-color-scheme: dark)");
+      setTheme(mq.matches);
+      var change=function(e){setTheme(e.matches);};
+      if(typeof mq.addEventListener==="function") mq.addEventListener("change",change);
+      else if(typeof mq.addListener==="function") mq.addListener(change);
+    }
+  })();
+  </script>
+  <script>
+  (function(){
+    "use strict";
+    // Geolocation exposes horizontal accuracy and timestamps, NOT GNSS satellite counts.
+    var quality=document.getElementById("gpsQuality");
+    var temp=document.getElementById("outsideTemp"), weatherState=document.getElementById("weatherState");
+    var weatherLine=document.getElementById("weatherLine");
+    var lastFix=null, weather=null, request=null, lastAttempt=-Infinity, failed=false;
+    var active=true, tickId=null;
+    var NORMAL_MS=10*60*1000, MIN_MS=2*60*1000, MOVE_KM=10, OLD_MS=30*60*1000;
+    function finite(x){return typeof x==="number" && isFinite(x);}
+    function distance(a,b){
+      var rad=Math.PI/180, dl=(b.latitude-a.latitude)*rad, dn=(b.longitude-a.longitude)*rad;
+      var v=Math.sin(dl/2)*Math.sin(dl/2)+Math.cos(a.latitude*rad)*Math.cos(b.latitude*rad)*Math.sin(dn/2)*Math.sin(dn/2);
+      return 12742*Math.asin(Math.sqrt(Math.max(0,Math.min(1,v))));
+    }
+    function ageText(seconds){
+      return seconds<60?seconds+" s ago":Math.floor(seconds/60)+" min ago";
+    }
+    function render(){
+      var now=Date.now();
+      if(lastFix){
+        var age=Math.max(0,Math.floor((now-lastFix.timestamp)/1000));
+        var acc=finite(lastFix.accuracy)&&lastFix.accuracy>0 ?
+          "±"+(lastFix.accuracy<1?lastFix.accuracy.toFixed(1):Math.round(lastFix.accuracy))+" m" : "—";
+        quality.textContent="Accuracy "+acc+" · Last fix "+ageText(age);
+        quality.className="fixMeta"+(age>15?" oldData":"");
+      } else {
+        quality.textContent="Accuracy — · Last fix —";
+        quality.className="fixMeta oldData";
+      }
+      var old=weather && (now-weather.received>OLD_MS || !lastFix ||
+                           now-lastFix.timestamp>120000 ||
+                           distance(lastFix,weather.point)>=MOVE_KM || failed);
+      temp.textContent=weather?weather.value.toFixed(1)+" °C":"— °C";
+      weatherLine.className="weatherLine"+(old?" oldData":"");
+      if(request) weatherState.textContent=weather?"Updating… (last estimate)":"Updating…";
+      else if(!lastFix) weatherState.textContent=weather?"Last location · no fix":"Waiting for location";
+      else if(failed) weatherState.textContent=weather?"Update failed · last estimate":"Unavailable · retrying";
+      else if(weather) {
+        var mins=Math.max(0,Math.floor((now-weather.received)/60000));
+        weatherState.textContent=(old?"Last estimate · ":"Updated ")+mins+" min ago";
+      } else weatherState.textContent="Waiting for data";
+    }
+    function cancelRequest(){
+      if(request){var old=request;request=null;try{old.abort();}catch(e){}}
+    }
+    function maybeWeather(){
+      if(!active || !lastFix || request) return;
+      var now=Date.now();
+      if(now-lastFix.timestamp>120000) return;
+      if(now-lastAttempt<MIN_MS) return;
+      // Retry after a failure, after ten minutes, or upon moving at least 10 km.
+      if(weather && !failed && now-weather.received<NORMAL_MS &&
+          distance(lastFix,weather.point)<MOVE_KM) return;
+      lastAttempt=now;
+      // 0.01° rounding is sufficient for model weather; do not send precise device coordinates.
+      var point={latitude:Number(lastFix.latitude.toFixed(2)),longitude:Number(lastFix.longitude.toFixed(2))};
+      var url="https://api.open-meteo.com/v1/forecast?latitude="+encodeURIComponent(point.latitude)+
+        "&longitude="+encodeURIComponent(point.longitude)+"&current=temperature_2m&temperature_unit=celsius&timezone=auto";
+      try {
+        var xhr=new XMLHttpRequest(); request=xhr;
+        var finish=function(ok){
+          if(request!==xhr) return;
+          request=null; failed=!ok; render();
+        };
+        xhr.open("GET",url,true); xhr.timeout=12000;
+        xhr.onload=function(){
+          if(request!==xhr) return;
+          try{
+            if(xhr.status!==200) throw new Error("HTTP "+xhr.status);
+            var data=JSON.parse(xhr.responseText);
+            var value=data.current && data.current.temperature_2m;
+            if(!finite(value) || !data.current_units || data.current_units.temperature_2m!=="°C") throw new Error("Invalid weather");
+            weather={value:value,received:Date.now(),point:point};
+            finish(true);
+          } catch(e){finish(false);}
+        };
+        xhr.onerror=xhr.ontimeout=xhr.onabort=function(){finish(false);};
+        xhr.send(); render();
+      } catch(e){cancelRequest();failed=true;render();}
+    }
+    function onPosition(event){
+      var p=event.detail;
+      if(!p || !finite(p.latitude) || !finite(p.longitude) ||
+          Math.abs(p.latitude)>90 || Math.abs(p.longitude)>180){
+        lastFix=null; cancelRequest(); render(); return;
+      }
+      lastFix={latitude:p.latitude,longitude:p.longitude,accuracy:p.accuracy,
+        timestamp:finite(p.timestamp)?Math.min(Date.now(),p.timestamp):Date.now()};
+      render(); maybeWeather();
+    }
+    function startTimer(){
+      if(tickId===null) tickId=setInterval(function(){render();maybeWeather();},1000);
+    }
+    function stop(){
+      active=false; lastFix=null; cancelRequest();
+      if(tickId!==null){clearInterval(tickId);tickId=null;}
+      render();
+    }
+    window.addEventListener("bbc-position",onPosition);
+    window.addEventListener("pagehide",stop);
+    window.addEventListener("pageshow",function(e){if(e.persisted){active=true;startTimer();}});
+    startTimer();render();
+  })();
+  </script>
+  <script>
    /* ---- GPS speed (fast follow) + color + course + location ---- */
    (function(){
-       const SPEED_HIDE_KMH = 5; // < 5km/h => "--"
+       const SPEED_HIDE_KMH = 5; // < 5km/h => "--" (unchanged)
+       const POLL_AFTER_MS = 2000;
+       const SPEED_MAX_AGE_MS = 3000;
+       const MAX_PAIR_MS = 3000;
+       const MIN_PAIR_MS = 150;
+       const WATCHDOG_MS = 250;
+       const POLL_TIMEOUT_MS = 4000;
 
        const speedEl   = document.getElementById("speedVal");
        const gpsStatus = document.getElementById("gpsStatus");
@@ -333,7 +338,15 @@
        const dirEchoEl   = document.getElementById("dirEcho");
 
        let watchId = null;
-       let last = null; // {lat, lon, t}
+       let last = null; // position-difference baseline: {lat, lon, t, accuracy}
+       let lastFixStamp = null; // strictly increasing accepted measurement timestamps
+       let speedStamp = null;
+       let gpsStartedAt = null;
+       let gpsActive = false;
+       let gpsSession = 0;
+       let watchdogId = null;
+       let pendingPoll = null;
+       let lastPollAt = -Infinity;
 
        // ===== follower (time-constant) =====
        let targetKmh = null;       // 最新の目標値（GPS/推定が入れる）
@@ -357,9 +370,18 @@
 
        let revLast = null;         // {lat, lon, ts}
        let revInFlight = false;
+       let revAttemptAt = -Infinity;
+       let gpsEpoch = 0;
        const placeCache = new Map(); // key -> {primary, detail}
 
-       function setGpsStatus(msg){ gpsStatus.textContent = "GPS: " + msg; }
+       function setGpsStatus(msg){ const next="GPS: "+msg; if(gpsStatus.textContent!==next) gpsStatus.textContent=next; }
+
+       // Keep auxiliary consumers independent of GPS, audio and theme logic.
+       function sendPositionEvent(detail){
+           try {
+               window.dispatchEvent(new CustomEvent("bbc-position", {detail:detail}));
+           } catch(e) { /* Auxiliary display is optional on older browsers. */ }
+       }
 
        function clamp(x,a,b){ return Math.min(b, Math.max(a,x)); }
 
@@ -428,12 +450,8 @@
            const isDark = document.body.classList.contains("dark");
            const light = isDark ? 62 : 42;
 
-           const color = "hsl(" + hue + " " + sat + "% " + light + "%)";
-           const glowAlpha = isDark ? (0.20 + 0.25*t) : (0.10 + 0.18*t);
-           const glow = "hsla(" + hue + " " + sat + "% " + light + "% / " + glowAlpha + ")";
-
+           const color = "hsl(" + hue + "," + sat + "%," + light + "%)";
            document.body.style.setProperty("--spd-color", color);
-           document.body.style.setProperty("--spd-glow", glow);
        }
 
        function expFollow(current, target, dt, tau){
@@ -443,18 +461,30 @@
            return current + (target - current) * k;
        }
 
-       function pushTargetSpeed(sampleKmh){
+       function invalidateSpeed(){
+           targetKmh = displayKmh = lastTickTs = lastSampleTs = null;
+           speedStamp = null;
+           if(rafId != null){ cancelAnimationFrame(rafId); rafId = null; }
+           speedEl.textContent = "--";
+           updateSpeedColor(null);
+       }
+
+       function pushTargetSpeed(sampleKmh, stamp){
+           speedStamp = stamp;
            const now = performance.now();
            const dt = (lastSampleTs == null) ? 0 : (now - lastSampleTs) / 1000;
            lastSampleTs = now;
 
            if(targetKmh == null) targetKmh = sampleKmh;
            else targetKmh = expFollow(targetKmh, sampleKmh, Math.max(0, dt), TAU_INPUT);
+           startLoop();
        }
 
        function tick(ts){
-           if(targetKmh == null){
-               rafId = requestAnimationFrame(tick);
+           rafId = null;
+           if(targetKmh == null) return;
+           if(speedStamp === null || Date.now() - speedStamp >= SPEED_MAX_AGE_MS){
+               invalidateSpeed();
                return;
            }
            if(lastTickTs == null) lastTickTs = ts;
@@ -470,11 +500,18 @@
                updateSpeedColor(shown);
                lastUiUpdate = ts;
            }
-           rafId = requestAnimationFrame(tick);
+           if(Math.abs(displayKmh - targetKmh) > 0.01){
+               rafId = requestAnimationFrame(tick);
+           } else {
+               displayKmh = targetKmh;
+               speedEl.textContent = formatKmh(displayKmh);
+               updateSpeedColor(displayKmh);
+               lastTickTs = null;
+           }
        }
 
        function startLoop(){
-           if(rafId == null) rafId = requestAnimationFrame(tick);
+           if(rafId == null && targetKmh != null) rafId = requestAnimationFrame(tick);
        }
 
        function toRad(x){ return x * Math.PI / 180; }
@@ -483,8 +520,8 @@
            const dLat = toRad(b.lat - a.lat);
            const dLon = toRad(b.lon - a.lon);
            const lat1 = toRad(a.lat), lat2 = toRad(b.lat);
-           const s = Math.sin(dLat/2)**2 + Math.cos(lat1)*Math.cos(lat2)*Math.sin(dLon/2)**2;
-           return 2 * R * Math.asin(Math.sqrt(s));
+           const s = Math.pow(Math.sin(dLat/2),2) + Math.cos(lat1)*Math.cos(lat2)*Math.pow(Math.sin(dLon/2),2);
+           return 2 * R * Math.asin(Math.sqrt(clamp(s, 0, 1)));
        }
 
        function pick(){
@@ -536,10 +573,10 @@
            return { primary, detail };
        }
 
-       async function reverseGeocode(lat, lon){
+       function reverseGeocode(lat, lon){
            const key = cacheKey(lat, lon);
            const cached = placeCache.get(key);
-           if(cached) return cached;
+           if(cached) return Promise.resolve(cached);
 
            // NEW: extratags=1
            const url =
@@ -548,10 +585,11 @@
                `&lon=${encodeURIComponent(lon)}` +
                `&zoom=${REVERSE_ZOOM}&addressdetails=1&accept-language=ja&extratags=1`;
 
-           const resp = await fetch(url, { headers: { "Accept": "application/json" } });
-           if(!resp.ok) throw new Error("HTTP " + resp.status);
-
-           const js = await resp.json();
+           return fetch(url, { headers: { "Accept": "application/json" } })
+             .then(function(resp){
+               if(!resp.ok) throw new Error("HTTP " + resp.status);
+               return resp.json();
+             }).then(function(js){
            const parsed = parseNominatim(js);
 
            placeCache.set(key, parsed);
@@ -560,11 +598,12 @@
                placeCache.delete(first);
            }
            return parsed;
+             });
        }
 
        function shouldReverse(nowLatLon){
            const nowTs = performance.now();
-           if(revInFlight) return false;
+           if(revInFlight || nowTs - revAttemptAt < REV_MIN_INTERVAL_MS) return false;
            if(!revLast) return true;
 
            const dt = nowTs - revLast.ts;
@@ -580,228 +619,401 @@
 
            revInFlight = true;
            const nowTs = performance.now();
+           revAttemptAt = nowTs;
+           const epoch = gpsEpoch;
 
            reverseGeocode(nowLatLon.lat, nowLatLon.lon)
                .then(({primary, detail}) => {
+                   if(epoch !== gpsEpoch) return;
                    setLocation(primary, detail);
                    revLast = { lat: nowLatLon.lat, lon: nowLatLon.lon, ts: nowTs };
                })
                .catch(() => {
-                   if(locDetailEl.textContent === "--") locDetailEl.textContent = "loc unavailable";
+                   if(epoch === gpsEpoch && locDetailEl.textContent === "--") locDetailEl.textContent = "loc unavailable";
                })
-               .finally(() => { revInFlight = false; });
+               .then(() => { revInFlight = false; });
+       }
+
+       function finite(x){ return typeof x === "number" && isFinite(x); }
+
+       function pairUncertainty(a,b){
+           if(!finite(a.accuracy) || a.accuracy <= 0 ||
+              !finite(b.accuracy) || b.accuracy <= 0) return Infinity;
+           // Conservative screening heuristic, not a statistical confidence guarantee.
+           return Math.max(3, Math.sqrt(a.accuracy*a.accuracy + b.accuracy*b.accuracy));
+       }
+
+       function acceptFix(pos, source, session){
+           if(!gpsActive || session !== gpsSession || !pos || !pos.coords) return;
+           const c = pos.coords;
+           const t = pos.timestamp;
+           const wall = Date.now();
+           // A callback is not necessarily a new measurement. Never accept a cached,
+           // duplicate, out-of-order, or unreasonably future/old timestamp.
+           if(!finite(t) || t > wall + 1000 || wall-t >= SPEED_MAX_AGE_MS ||
+              (lastFixStamp !== null && t <= lastFixStamp) ||
+              !finite(c.latitude) || Math.abs(c.latitude)>90 ||
+              !finite(c.longitude) || Math.abs(c.longitude)>180) return;
+
+           const now = {lat:c.latitude, lon:c.longitude, t:t, accuracy:c.accuracy};
+           const gap = lastFixStamp === null || t-lastFixStamp > MAX_PAIR_MS ||
+                       (speedStamp !== null && wall-speedStamp >= SPEED_MAX_AGE_MS);
+           if(gap){
+               invalidateSpeed();
+               last = null;
+               setCourse(null);
+           }
+           const prev = last;
+           const dt = prev ? (t-prev.t)/1000 : null;
+           const validPair = prev && t-prev.t >= MIN_PAIR_MS && t-prev.t <= MAX_PAIR_MS;
+           let dist = null;
+           let reliableMove = false;
+           if(validPair){
+               dist = haversineMeters(prev,now);
+               reliableMove = dist > pairUncertainty(prev,now);
+           }
+
+           let speed_mps = null;
+           let speedSource = "--";
+           if(finite(c.speed) && c.speed >= 0){
+               speed_mps = c.speed; // Prefer speed actually reported by the device.
+               speedSource = "speed";
+           } else if(validPair && reliableMove){
+               speed_mps = dist/dt;
+               speedSource = "Δpos";
+           }
+
+           // Preserve the 5 km/h display threshold; do not treat an unavailable
+           // speed estimate as zero. Do not retain an obsolete target.
+           if(finite(speed_mps) && speed_mps >= 0){
+               pushTargetSpeed(speed_mps*3.6,t);
+           } else {
+               invalidateSpeed();
+               speedSource = "--";
+           }
+
+           let courseDeg = null;
+           if(finite(c.heading) && c.heading >= 0 && c.heading <= 360){
+               courseDeg = c.heading;
+           } else if(validPair && reliableMove){
+               courseDeg = bearingDeg(prev,now);
+           }
+           if(speed_mps != null && speed_mps < 1.5) courseDeg = null;
+           setCourse(courseDeg);
+
+           // Keep the position-difference baseline over very short sample intervals.
+           if(!prev || t-prev.t >= MIN_PAIR_MS) last = now;
+           lastFixStamp = t;
+           setGpsStatus("fix ✓ · "+source+" · "+speedSource);
+           sendPositionEvent({latitude:c.latitude, longitude:c.longitude,
+                              accuracy:c.accuracy, timestamp:t});
+           try { maybeUpdatePlace({lat:now.lat,lon:now.lon}); }
+           catch(e){ if(locDetailEl.textContent==="--") locDetailEl.textContent="loc unavailable"; }
+       }
+
+       function handleGpsError(err,source,session){
+           if(!gpsActive || session !== gpsSession) return;
+           const code = err && err.code;
+           if(code === 1){
+               stopGps();
+               setGpsStatus("denied");
+               setLocation("--","--");
+               return;
+           }
+           // An error from one provider/request must not overwrite a newer valid
+           // result from the other. Continue watchdog recovery.
+           if(lastFixStamp !== null && Date.now()-lastFixStamp < SPEED_MAX_AGE_MS) return;
+           invalidateSpeed();
+           last = null;
+           setCourse(null);
+           // Keep the last actual fix timestamp visible even when a poll times out.
+           if(source === "watch"){
+               gpsEpoch++;
+               revLast = null;
+               setLocation("--","--");
+           }
+           const msg = code===2?"unavailable":code===3?"timeout":"error";
+           setGpsStatus(msg+" · retry");
+       }
+
+       function requestSupplement(session){
+           if(!gpsActive || session !== gpsSession || pendingPoll ||
+              typeof navigator.geolocation.getCurrentPosition !== "function") return;
+           const request = {};
+           pendingPoll = request;
+           lastPollAt = Date.now();
+           function finish(pos,err){
+               if(!gpsActive || session !== gpsSession || pendingPoll !== request) return;
+               pendingPoll = null;
+               if(pos) acceptFix(pos,"poll",session);
+               else handleGpsError(err,"poll",session);
+           }
+           try {
+               navigator.geolocation.getCurrentPosition(
+                   (pos)=>finish(pos,null),
+                   (err)=>finish(null,err),
+                   {enableHighAccuracy:true,maximumAge:0,timeout:POLL_TIMEOUT_MS}
+               );
+           } catch(e){ finish(null,e); }
+       }
+
+       function watchdog(){
+           if(!gpsActive) return;
+           const now = Date.now();
+           const age = now-(lastFixStamp===null?gpsStartedAt:lastFixStamp);
+           if(speedStamp !== null && now-speedStamp >= SPEED_MAX_AGE_MS){
+               invalidateSpeed();
+           }
+           if(lastFixStamp !== null && age >= SPEED_MAX_AGE_MS){
+               if(last !== null){ last = null; setCourse(null); }
+               setGpsStatus("stale · retry");
+           }
+           if(!document.hidden && age >= POLL_AFTER_MS && now-lastPollAt >= POLL_AFTER_MS){
+               requestSupplement(gpsSession);
+           }
        }
 
        function startGps(){
            if(!("geolocation" in navigator)){
                setGpsStatus("not supported");
-               setLocation("--", "--");
+               sendPositionEvent(null);
+               setLocation("--","--");
                setCourse(null);
                return;
            }
-           if(watchId !== null) return;
-
+           if(gpsActive) return;
+           gpsActive = true;
+           const session = ++gpsSession;
+           gpsStartedAt = Date.now();
            setGpsStatus("requesting…");
-           setLocation("loc…", "--");
+           setLocation("loc…","--");
            setCourse(null);
-           startLoop();
-
-           watchId = navigator.geolocation.watchPosition(
-               (pos) => {
-                   const c = pos.coords;
-                   const t = pos.timestamp;
-                   const now = { lat: c.latitude, lon: c.longitude, t };
-                   const prev = last;
-
-                   let speed_mps = null;
-                   let dist = null;
-                   let dt = null;
-
-                   if(typeof c.speed === "number" && isFinite(c.speed)){
-                       speed_mps = c.speed;
-                   } else if(prev) {
-                       dt = (now.t - prev.t) / 1000;
-                       if(dt > 0.15){
-                           dist = haversineMeters(prev, now);
-                           speed_mps = dist / dt;
-                       }
-                   }
-
-                   // --- course / heading ---
-                   let courseDeg = null;
-
-                   if(typeof c.heading === "number" && isFinite(c.heading)){
-                       courseDeg = c.heading;
-                   } else if(prev) {
-                       if(dt == null) dt = (now.t - prev.t) / 1000;
-                       if(dist == null && dt > 0.15) dist = haversineMeters(prev, now);
-
-                       if(dt > 0.15 && dist != null && dist > 3){
-                           courseDeg = bearingDeg(prev, now);
-                       }
-                   }
-
-                   // very low speed => hide course (too noisy)
-                   const sp = (speed_mps != null && isFinite(speed_mps)) ? speed_mps : null;
-                   if(sp != null && sp < 1.5){
-                       setCourse(null);
-                   } else if(courseDeg != null){
-                       setCourse(courseDeg);
-                   } else {
-                       setCourse(null);
-                   }
-
-                   last = now;
-
-                   if(speed_mps != null){
-                       pushTargetSpeed(Math.max(0, speed_mps * 3.6));
-                   }
-
-                   // reverse geocode (throttled)
-                   maybeUpdatePlace({ lat: now.lat, lon: now.lon });
-
-                   setGpsStatus("fix ✓");
-               },
-               (err) => {
-                   speedEl.textContent = "--";
-                   updateSpeedColor(null);
-                   setCourse(null);
-
-                   if(err && err.code === 1){
-                       setGpsStatus("denied");
-                   } else if(err && err.code === 2){
-                       setGpsStatus("unavailable");
-                   } else if(err && err.code === 3){
-                       setGpsStatus("timeout");
-                   } else {
-                       setGpsStatus("error");
-                   }
-
-                   setLocation("--", "--");
-               },
-               { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 }
-           );
+           try {
+               watchId = navigator.geolocation.watchPosition(
+                   (pos)=>acceptFix(pos,"watch",session),
+                   (err)=>handleGpsError(err,"watch",session),
+                   {enableHighAccuracy:true,maximumAge:0,timeout:10000}
+               );
+               watchdogId = setInterval(watchdog,WATCHDOG_MS);
+           } catch(e){
+               stopGps();
+               setGpsStatus("error: "+e.message);
+           }
        }
 
        function stopGps(){
-           try{ if(watchId !== null){ navigator.geolocation.clearWatch(watchId); watchId = null; } }catch{}
+           gpsActive = false;
+           gpsSession++;
+           if(watchdogId !== null){ clearInterval(watchdogId); watchdogId=null; }
+           // One-shot geolocation calls have no cancellation API: ignore late
+           // callbacks from the old session rather than applying them.
+           pendingPoll = null;
+           try{ if(watchId !== null) navigator.geolocation.clearWatch(watchId); }catch(e){}
+           watchId = null;
+           gpsEpoch++;
            last = null;
+           lastFixStamp = null;
+           gpsStartedAt = null;
+           lastPollAt = -Infinity;
            revLast = null;
-           revInFlight = false;
+           revAttemptAt = -Infinity;
+           invalidateSpeed();
+           setCourse(null);
+           sendPositionEvent(null);
        }
 
-       function cleanup(){
-           stopGps();
-           try{ if(rafId != null){ cancelAnimationFrame(rafId); rafId = null; } }catch{}
-       }
+       function cleanup(){ stopGps(); }
+       if(document.addEventListener) document.addEventListener("visibilitychange",function(){
+           if(!document.hidden) watchdog();
+       });
 
        window.addEventListener("pagehide", cleanup);
        window.addEventListener("beforeunload", cleanup);
 
-       startGps();
+       window.addEventListener("pageshow", function(e){ if(e.persisted) startGps(); });
+       try { startGps(); } catch(e) { setGpsStatus("error: " + e.message); sendPositionEvent(null); }
    })();
 
-   /* ---- audio ---- */
-   (function(){
-       const HLS_URL = "https://as-hls-ww.live.cf.md.bbci.co.uk/pool_87948813/live/ww/bbc_world_service/bbc_world_service.isml/bbc_world_service-audio=96000.norewind.m3u8";
-       const MP3_URL = "https://stream.live.vc.bbcmedia.co.uk/bbc_world_service";
-
-       const audio        = document.getElementById("player");
-       const statusEl     = document.getElementById("status");
-       const playBtn      = document.getElementById("playBtn");
-       const floatPlayBtn = document.getElementById("floatPlayBtn");
-       const reloadBtn    = document.getElementById("reloadBtn");
-       const errEl        = document.getElementById("err");
-
-       const ua = navigator.userAgent || "";
-       const isAndroid = /Android/i.test(ua);
-       let hls = null;
-
-       function setStatus(msg, ok=false){
-           statusEl.textContent = msg;
-           statusEl.className = ok ? "ok mono" : "mono";
-       }
-
-       async function tryPlay(){
-           try{
-               await audio.play();
-               setStatus("Playing ✓", true);
-               playBtn.hidden = true;
-               floatPlayBtn.style.display = "none";
-           }catch(e){
-               setStatus("Autoplay blocked — press ▶︎");
-               playBtn.hidden = false;
-               floatPlayBtn.style.display = "flex";
-           }
-       }
-
-       function useMp3(){
-           audio.src = MP3_URL;
-           audio.load();
-           tryPlay();
-       }
-
-       function cleanupHlsOnly(){
-           try{ if(hls){ hls.destroy(); hls = null; } }catch{}
-       }
-
-       function useHls(){
-           if(audio.canPlayType("application/vnd.apple.mpegurl")){
-               audio.src = HLS_URL;
-               audio.addEventListener("loadedmetadata", tryPlay, { once:true });
-               audio.addEventListener("error", () => {
-                   errEl.textContent = "HLS error — switching to MP3.";
-                   useMp3();
-               }, { once:true });
-               return;
-           }
-           if(window.Hls && window.Hls.isSupported()){
-               hls = new Hls({
-                   autoStartLoad:true,
-                   maxBufferLength:10,
-                   backBufferLength:10,
-                   liveSyncDurationCount:3,
-                   liveMaxLatencyDurationCount:10
-               });
-               hls.attachMedia(audio);
-               hls.on(Hls.Events.MEDIA_ATTACHED, () => hls.loadSource(HLS_URL));
-               hls.on(Hls.Events.MANIFEST_PARSED, () => tryPlay());
-               hls.on(Hls.Events.ERROR, (ev, data) => {
-                   if(data && data.fatal){
-                       errEl.textContent = "HLS fatal error — switching to MP3.";
-                       cleanupHlsOnly();
-                       useMp3();
-                   }
-               });
-           } else {
-               useMp3();
-           }
-       }
-
-       function cleanupAll(){
-           try{ audio.pause(); }catch{}
-           try{ audio.removeAttribute("src"); audio.load(); }catch{}
-           cleanupHlsOnly();
-       }
-
-       function start(){
-           setStatus("Loading…");
-           if(isAndroid) useMp3(); else useHls();
-       }
-
-       playBtn.addEventListener("click", tryPlay);
-       floatPlayBtn.addEventListener("click", tryPlay);
-
-       reloadBtn.addEventListener("click", () => {
-           cleanupAll();
-           setTimeout(() => location.reload(), 0);
-       });
-
-       window.addEventListener("beforeunload", cleanupAll);
-       window.addEventListener("pagehide", cleanupAll);
-
-       start();
-   })();
+  </script>
+  <script>
+  (function(){
+    "use strict";
+    var HLS_URL="https://as-hls-ww.live.cf.md.bbci.co.uk/pool_87948813/live/ww/bbc_world_service/bbc_world_service.isml/bbc_world_service-audio=96000.norewind.m3u8";
+    var MP3_URL="https://stream.live.vc.bbcmedia.co.uk/bbc_world_service";
+    var audio=document.getElementById("player"), playBtn=document.getElementById("playBtn");
+    var reloadBtn=document.getElementById("reloadBtn"), statusEl=document.getElementById("status"), err=document.getElementById("err");
+    var nativeHls=!!audio.canPlayType("application/vnd.apple.mpegurl");
+    var hlsModes=nativeHls?["HLS native","HLS.js"]:["HLS.js"];
+    var order=/Android/i.test(navigator.userAgent||"")?["MP3"].concat(hlsModes):hlsModes.concat(["MP3"]);
+    var sourceIndex=-1, generation=0, hls=null, mode="", wantsPlay=false, phase="idle", timeout=null, hlsPromise=null, switching=false, hasPlayed=false;
+    function status(message,ok){
+      statusEl.textContent=message;
+      statusEl.className=ok?"mono ok":"mono";
+    }
+    function button(){
+      playBtn.textContent=wantsPlay?"■ Stop":"▶ Play";
+      playBtn.setAttribute("aria-label",wantsPlay?"Stop BBC audio":"Play BBC audio");
+    }
+    function clearTimer(){ if(timeout!==null) clearTimeout(timeout); timeout=null; }
+    function timer(){
+      clearTimer();
+      if(!wantsPlay) return;
+      var current=generation;
+      timeout=setTimeout(function(){ if(current===generation && wantsPlay) fallback("Connection timed out"); },18000);
+    }
+    function dispose(){
+      clearTimer();
+      switching=true;
+      if(hls){ try{hls.destroy();}catch(e){} hls=null; }
+      try{ audio.pause(); audio.removeAttribute("src"); audio.load(); }catch(e){}
+      switching=false;
+    }
+    function stop(){
+      generation++; wantsPlay=false; phase="idle"; sourceIndex=-1;
+      dispose(); button(); status("Stopped"); err.textContent="";
+    }
+    function fallback(reason){
+      if(!wantsPlay) return;
+      err.textContent=mode+" — "+reason;
+      next();
+    }
+    function play(g){
+      if(g!==generation || !wantsPlay) return;
+      try{
+        var p=audio.play();
+        if(p && typeof p.catch==="function") p.catch(function(e){
+          if(g!==generation || !wantsPlay) return;
+          if(e && e.name==="NotAllowedError"){
+            clearTimer(); wantsPlay=false; phase="ready"; button();
+            status(mode+" — autoplay blocked; press ▶ Play");
+          } else if(e && e.name==="AbortError"){
+            // Source changes can interrupt a pending play; media errors and timer handle real failures.
+          } else fallback((e && e.name)||"Playback failed");
+        });
+      }catch(e){ fallback(e.name||"Playback failed"); }
+    }
+    function loadHls(){
+      if(window.Hls) return Promise.resolve(window.Hls);
+      if(hlsPromise) return hlsPromise;
+      hlsPromise=new Promise(function(resolve,reject){
+        var script=document.createElement("script"), finished=false;
+        var t=setTimeout(function(){finish(false);},10000);
+        function finish(ok){
+          if(finished) return; finished=true; clearTimeout(t);
+          if(ok && window.Hls) resolve(window.Hls);
+          else { if(script.parentNode) script.parentNode.removeChild(script); reject(new Error("HLS library unavailable")); }
+        }
+        script.src="hls.min.js";
+        script.async=true;
+        script.onload=function(){finish(true);};
+        script.onerror=function(){finish(false);};
+        document.head.appendChild(script);
+      }).catch(function(e){hlsPromise=null; throw e;});
+      return hlsPromise;
+    }
+    function next(){
+      generation++; var g=generation;
+      phase="loading"; hasPlayed=false; dispose(); sourceIndex++;
+      if(sourceIndex>=order.length){
+        wantsPlay=false; phase="failed"; button();
+        status("BBC audio unavailable — press ▶ to retry");
+        return;
+      }
+      mode=order[sourceIndex]; status("Connecting ("+mode+")…"); button(); timer();
+      if(mode==="MP3" || mode==="HLS native"){
+        audio.src=mode==="MP3"?MP3_URL:HLS_URL;
+        audio.load(); play(g); return;
+      }
+      loadHls().then(function(Hls){
+        if(g!==generation || !wantsPlay) return;
+        if(!Hls.isSupported()){ fallback("HLS not supported"); return; }
+        var instance=new Hls({autoStartLoad:true,maxBufferLength:10,backBufferLength:10,liveSyncDurationCount:3,liveMaxLatencyDurationCount:10});
+        hls=instance;
+        instance.on(Hls.Events.MEDIA_ATTACHED,function(){if(g===generation) instance.loadSource(HLS_URL);});
+        instance.on(Hls.Events.MANIFEST_PARSED,function(){play(g);});
+        instance.on(Hls.Events.ERROR,function(ev,data){if(g===generation && data && data.fatal) fallback(data.details||"HLS error");});
+        instance.attachMedia(audio);
+      }).catch(function(e){if(g===generation) fallback(e.message||"HLS initialization failed");});
+    }
+    function start(){
+      wantsPlay=true; err.textContent=""; button();
+      if(phase==="ready" && (audio.getAttribute("src") || hls)){
+        phase="loading"; status("Connecting ("+mode+")…"); timer(); play(generation);
+      } else { sourceIndex=-1; next(); }
+    }
+    playBtn.onclick=function(){if(wantsPlay) stop(); else start();};
+    reloadBtn.onclick=function(){stop(); location.reload();};
+    audio.addEventListener("playing",function(){
+      if(switching || phase==="idle" || phase==="failed") return;
+      wantsPlay=true; phase="playing"; hasPlayed=true; clearTimer(); button(); status("Playing ("+mode+") ✓",true); err.textContent="";
+    });
+    audio.addEventListener("play",function(){
+      if(switching || phase==="idle" || phase==="failed") return;
+      if(!wantsPlay){wantsPlay=true; button(); timer();}
+    });
+    audio.addEventListener("pause",function(){
+      if(switching || !audio.paused || !hasPlayed || (phase!=="playing" && phase!=="loading")) return;
+      wantsPlay=false; phase="ready"; clearTimer(); button(); status("Paused ("+mode+")");
+    });
+    audio.addEventListener("waiting",function(){
+      if(wantsPlay && phase==="playing" && !audio.paused){
+        phase="loading"; status("Buffering ("+mode+")…"); timer();
+      }
+    });
+    audio.addEventListener("error",function(){
+      if(!switching && wantsPlay && audio.error) fallback("Media error "+audio.error.code);
+    });
+    window.addEventListener("pagehide",stop);
+    window.addEventListener("pageshow",function(e){if(e.persisted)start();});
+    try{start();}catch(e){wantsPlay=false;button();status("Audio initialization failed");err.textContent=e.message;}
+  })();
+  </script>
+  <script>
+  (function(){
+    "use strict";
+    // Ordinary web browsers expose no ambient-air-temperature sensor API.
+    // A future Android host may push a typed reading via the local event API.
+    // Never infer the presence/absence of hardware from browser API availability,
+    // or substitute device/battery temperature or weather-model temperature.
+    var line=document.getElementById("indoorLine");
+    var temp=document.getElementById("indoorTemp");
+    var state=document.getElementById("indoorState");
+    var MAX_AGE_MS=5*60*1000;
+    var last=null, lastStamp=-Infinity, expiry=null, active=true;
+    function show(value,message,old){
+      temp.textContent=value===null?"— °C":value.toFixed(1)+" °C";
+      state.textContent=message;
+      line.className="weatherLine"+(old?" oldData":"");
+    }
+    function clearExpiry(){ if(expiry!==null){clearTimeout(expiry);expiry=null;} }
+    function render(){
+      clearExpiry();
+      if(!last){show(null,"室温センサー確認不可（Web）",false);return;}
+      if(last.status==="unavailable"){show(null,"室温センサーなし",false);return;}
+      if(last.status==="waiting"){show(null,"室温取得待ち",false);return;}
+      if(last.status==="error"){show(null,"室温取得不可",false);return;}
+      var remaining=MAX_AGE_MS-(Date.now()-last.timestamp);
+      if(remaining<=0){show(null,"室温データ期限切れ",true);return;}
+      show(last.celsius,"室温実測",false);
+      expiry=setTimeout(render,remaining);
+    }
+    function receive(event){
+      if(!active) return;
+      var d=event.detail;
+      if(!d || ["ok","unavailable","waiting","error"].indexOf(d.status)<0) return;
+      var now=Date.now();
+      if(typeof d.timestamp!=="number" || !isFinite(d.timestamp) ||
+         d.timestamp>now+1000 || d.timestamp<lastStamp || now-d.timestamp>=MAX_AGE_MS) return;
+      if(d.status==="ok" && (typeof d.celsius!=="number" || !isFinite(d.celsius))) return;
+      lastStamp=d.timestamp;
+      last={status:d.status,timestamp:d.timestamp,celsius:d.celsius};
+      render();
+    }
+    window.addEventListener("bbc-indoor-temperature",receive);
+    window.addEventListener("pagehide",function(){active=false;clearExpiry();last=null;lastStamp=-Infinity;});
+    window.addEventListener("pageshow",function(e){if(e.persisted){active=true;render();}});
+    render();
+  })();
   </script>
 </body>
 </html>
