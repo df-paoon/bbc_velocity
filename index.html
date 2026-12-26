@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>BBC World Service — Speed Top / Player Bottom (v05)</title>
-<meta name="bbc-velocity-version" content="v05">
+<title>BBC World Service — Speed Top / Player Bottom (v06)</title>
+<meta name="bbc-velocity-version" content="v06">
 <style>
   * { box-sizing:border-box; }
   :root {
@@ -846,9 +846,19 @@
     var hlsModes=nativeHls?["HLS native","HLS.js"]:["HLS.js"];
     var order=/Android/i.test(navigator.userAgent||"")?["MP3"].concat(hlsModes):hlsModes.concat(["MP3"]);
     var sourceIndex=-1, generation=0, hls=null, mode="", wantsPlay=false, phase="idle", timeout=null, hlsPromise=null, switching=false, hasPlayed=false;
+    var mediaSession=null;
+    try{ mediaSession=navigator.mediaSession || null; }catch(e){}
+    function syncMediaSession(){
+      if(!mediaSession) return;
+      try{
+        mediaSession.playbackState=(phase==="idle" || phase==="failed")?"none":
+          (wantsPlay && hasPlayed ? "playing":"paused");
+      }catch(e){}
+    }
     function status(message,ok){
       statusEl.textContent=message;
       statusEl.className=ok?"mono ok":"mono";
+      syncMediaSession();
     }
     function button(){
       playBtn.textContent=wantsPlay?"■ Stop":"▶ Play";
@@ -857,9 +867,12 @@
     function clearTimer(){ if(timeout!==null) clearTimeout(timeout); timeout=null; }
     function timer(){
       clearTimer();
-      if(!wantsPlay) return;
+      if(!wantsPlay || document.hidden) return;
       var current=generation;
-      timeout=setTimeout(function(){ if(current===generation && wantsPlay) fallback("Connection timed out"); },18000);
+      timeout=setTimeout(function(){
+        if(current===generation && wantsPlay && !document.hidden && phase==="loading")
+          fallback("Connection timed out");
+      },18000);
     }
     function dispose(){
       clearTimer();
@@ -936,20 +949,49 @@
       }).catch(function(e){if(g===generation) fallback(e.message||"HLS initialization failed");});
     }
     function start(){
+      if(wantsPlay) return;
       wantsPlay=true; err.textContent=""; button();
       if(phase==="ready" && (audio.getAttribute("src") || hls)){
         phase="loading"; status("Connecting ("+mode+")…"); timer(); play(generation);
       } else { sourceIndex=-1; next(); }
     }
+    // A lock-screen pause is a deliberate user request, not an interruption to override.
+    function pauseSession(){
+      if(!wantsPlay && phase!=="playing") return;
+      if(!hasPlayed){
+        stop();
+        status("Paused");
+        return;
+      }
+      wantsPlay=false; phase="ready"; clearTimer();
+      try{ audio.pause(); }catch(e){}
+      button(); status("Paused ("+mode+")");
+    }
+    function installMediaSession(){
+      if(!mediaSession) return;
+      try{
+        if(typeof MediaMetadata==="function"){
+          mediaSession.metadata=new MediaMetadata({
+            title:"BBC World Service (Live)",artist:"BBC World Service",album:"BBC World Service + Speed"
+          });
+        }
+      }catch(e){}
+      if(typeof mediaSession.setActionHandler==="function"){
+        [["play",start],["pause",pauseSession],["stop",stop]].forEach(function(pair){
+          try{mediaSession.setActionHandler(pair[0],pair[1]);}catch(e){}
+        });
+      }
+      syncMediaSession();
+    }
     playBtn.onclick=function(){if(wantsPlay) stop(); else start();};
     reloadBtn.onclick=function(){stop(); location.reload();};
     audio.addEventListener("playing",function(){
-      if(switching || phase==="idle" || phase==="failed") return;
+      if(switching || !wantsPlay || audio.paused || phase==="idle" || phase==="failed") return;
       wantsPlay=true; phase="playing"; hasPlayed=true; clearTimer(); button(); status("Playing ("+mode+") ✓",true); err.textContent="";
     });
     audio.addEventListener("play",function(){
       if(switching || phase==="idle" || phase==="failed") return;
-      if(!wantsPlay){wantsPlay=true; button(); timer();}
+      if(!wantsPlay){wantsPlay=true; phase="loading"; button(); status("Connecting ("+mode+")…"); timer();}
     });
     audio.addEventListener("pause",function(){
       if(switching || !audio.paused || !hasPlayed || (phase!=="playing" && phase!=="loading")) return;
@@ -963,8 +1005,22 @@
     audio.addEventListener("error",function(){
       if(!switching && wantsPlay && audio.error) fallback("Media error "+audio.error.code);
     });
-    window.addEventListener("pagehide",stop);
-    window.addEventListener("pageshow",function(e){if(e.persisted)start();});
+    // Screen lock / switching apps must not pause or unload the media.
+    // Actual navigation/unload is handled by the browser itself.
+    // Avoid destructive retries based on throttled background timers.
+    function becameVisible(){
+      if(document.hidden) return;
+      if(wantsPlay && phase==="loading") timer();
+      else if(wantsPlay && phase==="playing" && audio.paused) pauseSession();
+      // Never auto-resume after an explicit Stop or a system/media pause.
+      syncMediaSession();
+    }
+    if(document.addEventListener) document.addEventListener("visibilitychange",function(){
+      if(document.hidden) clearTimer(); else becameVisible();
+    });
+    window.addEventListener("pagehide",clearTimer);
+    window.addEventListener("pageshow",becameVisible);
+    installMediaSession();
     try{start();}catch(e){wantsPlay=false;button();status("Audio initialization failed");err.textContent=e.message;}
   })();
   </script>
